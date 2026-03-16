@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>MP3 to WAV</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+:root {
+  --bg: #0a0a0a;
+  --surface: #111111;
+  --surface2: #181818;
+  --border: rgba(255,255,255,0.07);
+  --indigo: #6366f1;
+  --indigo-dim: rgba(99,102,241,0.15);
+  --indigo-glow: rgba(99,102,241,0.3);
+  --emerald: #4ade80;
+  --red: #f87171;
+  --amber: #fbbf24;
+  --text: #e5e5e5;
+  --dim: rgba(255,255,255,0.4);
+}
+html, body { width:100%; height:100%; background:var(--bg); color:var(--text); font-family:-apple-system,'Segoe UI',sans-serif; overflow:hidden; user-select:none; }
+
+/* titlebar */
+.titlebar {
+  display:flex; align-items:center; justify-content:space-between;
+  padding:0 16px; height:42px;
+  background:var(--surface); border-bottom:1px solid var(--border);
+  -webkit-app-region: drag;
+}
+.titlebar-left { display:flex; align-items:center; gap:8px; }
+.titlebar-logo { font-size:13px; font-weight:600; color:var(--text); letter-spacing:0.5px; }
+.titlebar-logo span { color:var(--dim); font-weight:400; margin-left:4px; font-size:11px; }
+.titlebar-btns { display:flex; gap:6px; -webkit-app-region: no-drag; }
+.titlebar-btn {
+  width:28px; height:28px; border-radius:6px; border:none; cursor:pointer;
+  background:transparent; color:var(--dim); font-size:14px;
+  display:flex; align-items:center; justify-content:center; transition:all .15s;
+}
+.titlebar-btn:hover { background:rgba(255,255,255,0.08); color:var(--text); }
+.titlebar-btn.close:hover { background:rgba(248,113,113,0.2); color:var(--red); }
+
+/* body */
+.body { padding:20px; height:calc(100% - 42px); display:flex; flex-direction:column; gap:16px; }
+
+/* drop zone */
+.drop-zone {
+  border:2px dashed rgba(99,102,241,0.3);
+  border-radius:12px;
+  background:var(--surface);
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px;
+  padding:32px 20px;
+  transition:all .2s; cursor:default;
+  flex-shrink:0;
+}
+.drop-zone.drag-over {
+  border-color:var(--indigo);
+  background:var(--indigo-dim);
+}
+.drop-zone.converting { border-color:rgba(251,191,36,0.4); background:rgba(251,191,36,0.05); }
+.drop-icon { font-size:36px; line-height:1; }
+.drop-title { font-size:15px; font-weight:600; color:var(--text); }
+.drop-sub { font-size:12px; color:var(--dim); text-align:center; line-height:1.5; }
+.drop-badge {
+  padding:3px 10px; border-radius:20px; font-size:10px; font-weight:700;
+  letter-spacing:1px; background:var(--indigo-dim); color:var(--indigo); border:1px solid var(--indigo-glow);
+}
+
+/* progress bar */
+.prog-wrap { display:none; flex-direction:column; gap:6px; flex-shrink:0; }
+.prog-wrap.show { display:flex; }
+.prog-label { display:flex; justify-content:space-between; font-size:12px; color:var(--dim); }
+.prog-bar-bg { height:6px; background:rgba(255,255,255,0.06); border-radius:3px; overflow:hidden; }
+.prog-bar { height:100%; background:var(--indigo); border-radius:3px; transition:width .3s; width:0%; }
+
+/* file list */
+.list-wrap { flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:6px; min-height:0; }
+.list-wrap::-webkit-scrollbar { width:4px; }
+.list-wrap::-webkit-scrollbar-track { background:transparent; }
+.list-wrap::-webkit-scrollbar-thumb { background:rgba(255,255,255,0.1); border-radius:2px; }
+
+.file-card {
+  background:var(--surface2); border:1px solid var(--border); border-radius:8px;
+  padding:10px 14px; display:flex; align-items:center; justify-content:space-between; gap:12px;
+  font-size:12px; animation: fadeIn .2s ease;
+}
+@keyframes fadeIn { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:none; } }
+.file-name { color:var(--text); flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.file-path { color:var(--dim); font-size:10px; margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.badge {
+  padding:2px 8px; border-radius:4px; font-size:10px; font-weight:700;
+  letter-spacing:0.5px; flex-shrink:0;
+}
+.badge-converting { background:rgba(251,191,36,0.15); color:var(--amber); border:1px solid rgba(251,191,36,0.3); }
+.badge-ok { background:rgba(74,222,128,0.12); color:var(--emerald); border:1px solid rgba(74,222,128,0.25); }
+.badge-error { background:rgba(248,113,113,0.12); color:var(--red); border:1px solid rgba(248,113,113,0.25); }
+
+/* summary */
+.summary {
+  display:none; padding:12px 16px; border-radius:8px;
+  border:1px solid rgba(74,222,128,0.2); background:rgba(74,222,128,0.06);
+  font-size:13px; color:var(--emerald); flex-shrink:0;
+}
+.summary.show { display:block; }
+.summary.has-errors { border-color:rgba(248,113,113,0.2); background:rgba(248,113,113,0.06); color:var(--red); }
+
+.empty-hint { color:var(--dim); font-size:12px; text-align:center; margin:auto; }
+</style>
+</head>
+<body>
+
+<div class="titlebar">
+  <div class="titlebar-left">
+    <span class="titlebar-logo">🎵 MP3 to WAV <span>Converter</span></span>
+  </div>
+  <div class="titlebar-btns">
+    <button class="titlebar-btn" onclick="window.api.minimize()">─</button>
+    <button class="titlebar-btn close" onclick="window.api.close()">✕</button>
+  </div>
+</div>
+
+<div class="body">
+  <div class="drop-zone" id="dropZone">
+    <div class="drop-icon">🎵</div>
+    <div class="drop-title">Drop MP3 files or folders here</div>
+    <div class="drop-sub">Files will be converted to WAV in-place<br>Original .mp3 will be replaced by .wav</div>
+    <div class="drop-badge">PCM 16-bit · 44.1kHz · Stereo</div>
+  </div>
+
+  <div class="prog-wrap" id="progWrap">
+    <div class="prog-label">
+      <span id="progText">Converting...</span>
+      <span id="progCount">0 / 0</span>
+    </div>
+    <div class="prog-bar-bg"><div class="prog-bar" id="progBar"></div></div>
+  </div>
+
+  <div class="summary" id="summary"></div>
+
+  <div class="list-wrap" id="listWrap">
+    <div class="empty-hint" id="emptyHint">No files yet — drop some MP3s above</div>
+  </div>
+</div>
+
+<script>
+  const dropZone = document.getElementById('dropZone')
+  const progWrap = document.getElementById('progWrap')
+  const progBar = document.getElementById('progBar')
+  const progText = document.getElementById('progText')
+  const progCount = document.getElementById('progCount')
+  const listWrap = document.getElementById('listWrap')
+  const emptyHint = document.getElementById('emptyHint')
+  const summary = document.getElementById('summary')
+
+  let totalFiles = 0
+  const cardMap = {}
+
+  function addCard(name, status) {
+    if (emptyHint) emptyHint.style.display = 'none'
+    const card = document.createElement('div')
+    card.className = 'file-card'
+    card.id = 'card-' + name
+    card.innerHTML = `
+      <div style="flex:1;min-width:0">
+        <div class="file-name">${name}</div>
+      </div>
+      <span class="badge badge-${status === 'converting' ? 'converting' : status === 'ok' ? 'ok' : 'error'}" id="badge-${name}">
+        ${status === 'converting' ? 'CONVERTING' : status === 'ok' ? 'DONE ✓' : 'ERROR'}
+      </span>
+    `
+    listWrap.prepend(card)
+    cardMap[name] = card
+  }
+
+  function updateCard(name, status) {
+    const badge = document.getElementById('badge-' + name)
+    if (!badge) return
+    badge.className = `badge badge-${status === 'ok' ? 'ok' : 'error'}`
+    badge.textContent = status === 'ok' ? 'DONE ✓' : 'ERROR'
+    // update filename to .wav if ok
+    if (status === 'ok') {
+      const wavName = name.replace(/\.mp3$/i, '.wav')
+      const nameEl = cardMap[name]?.querySelector('.file-name')
+      if (nameEl) nameEl.textContent = wavName
+    }
+  }
+
+  // Drag & drop
+  document.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over') })
+  document.addEventListener('dragleave', e => { if (e.relatedTarget === null) dropZone.classList.remove('drag-over') })
+  document.addEventListener('drop', e => {
+    e.preventDefault()
+    dropZone.classList.remove('drag-over')
+    const files = Array.from(e.dataTransfer.files).map(f => f.path)
+    if (files.length === 0) return
+
+    // Reset state
+    summary.className = 'summary'
+    summary.textContent = ''
+    listWrap.innerHTML = ''
+    Object.keys(cardMap).forEach(k => delete cardMap[k])
+    dropZone.classList.add('converting')
+
+    window.api.convertFiles(files)
+  })
+
+  window.api.onFilesFound(n => {
+    totalFiles = n
+    if (n === 0) {
+      dropZone.classList.remove('converting')
+      summary.className = 'summary show'
+      summary.textContent = 'No MP3 files found in dropped items.'
+      return
+    }
+    progWrap.classList.add('show')
+    progText.textContent = `Converting ${n} file${n>1?'s':''}...`
+    progCount.textContent = `0 / ${n}`
+    progBar.style.width = '0%'
+  })
+
+  window.api.onFileStart(({ name }) => {
+    addCard(name, 'converting')
+  })
+
+  window.api.onFileDone(({ name, status, done, total }) => {
+    const mp3Name = name.replace(/\.wav$/i, '.mp3')
+    updateCard(mp3Name, status)
+    const pct = Math.round((done / total) * 100)
+    progBar.style.width = pct + '%'
+    progCount.textContent = `${done} / ${total}`
+  })
+
+  window.api.onAllDone(({ done, errors }) => {
+    dropZone.classList.remove('converting')
+    progText.textContent = 'Done!'
+    progBar.style.width = '100%'
+    summary.classList.add('show')
+    if (errors > 0) {
+      summary.classList.add('has-errors')
+      summary.textContent = `✓ ${done} converted · ✗ ${errors} errors`
+    } else {
+      summary.textContent = `✓ All ${done} file${done>1?'s':''} converted to WAV successfully`
+    }
+    setTimeout(() => dropZone.classList.remove('converting'), 500)
+  })
+</script>
+</body>
+</html>
